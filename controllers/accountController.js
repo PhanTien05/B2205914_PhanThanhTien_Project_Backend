@@ -2,7 +2,7 @@
 //  * ---------------------------------------------------------------------------------------------
 //  * Tên dự án: Website Quản lý Thư viện Trực tuyến
 //  * ---------------------------------------------------------------------------------------------
-//  * Mô tả: API đăng nhập (tạo token 1h), đăng ký, lấy thông tin tài khoản hiện tại.
+//  * Mô tả: File xây dựng các API đăng nhập (tạo token 1h), đăng ký, lấy thông tin các tài khoản.
 //  *
 //  * @author  Nguyễn Nhật Hồng Phước
 //  * @mssv    B2308385
@@ -10,123 +10,89 @@
 //  *
 //  * @copyright (c) 2025 Nguyễn Nhật Hồng Phước. All rights reserved.
 //  * ---------------------------------------------------------------------------------------------
-//  */
+//  */ 
+const Account = require('../models/Account')
+const User = require('../models/User')
+const Staff = require('../models/Staff')
+const jwt = require('jsonwebtoken');
 
-const Account = require("../models/Account");
-const User = require("../models/User");
-const Staff = require("../models/Staff");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
+const bcrypt = require('bcryptjs')
 
-// Đăng ký
 const register = async (req, res) => {
     try {
-        const { email, password, role, refId, refModel } = req.body;
+        const { email, password, role, refId, refModel } = req.body
 
-        if (!password || password.trim().length < 6) {
-            return res
-                .status(400)
-                .json({ message: "Mật khẩu phải có ít nhất 6 kí tự" });
-        }
+        if (!password || password.trim().length < 6)
+            return res.status(400).json({ message: 'Mật khẩu phải có ít nhất 6 kí tự' })
 
-        const accountExists = await Account.findOne({ email });
-        if (accountExists) {
-            return res.status(400).json({ message: "Email đã tồn tại" });
-        }
+        const accountExists = await Account.findOne({ email })
+        if (accountExists) return res.status(400).json({ message: 'email đã tồn tại' })
 
         const hashedPass = await bcrypt.hash(password, 10);
-        const newAccount = new Account({
-            email,
-            password: hashedPass,
-            role,
-            refId,
-            refModel,
-        });
+        const newAccount = new Account({ email, password: hashedPass, role, refId, refModel });
 
-        await newAccount.save();
-
-        // Không trả về password
-        const { password: _, ...accountData } = newAccount.toObject();
-
-        res.status(201).json(accountData);
+        await newAccount.save()
+        res.status(201).json(newAccount)
     } catch (error) {
-        console.error(error);
-        res.status(400).json({ message: "Không thể đăng ký tài khoản" });
+        console.error(error)
+        res.status(400).json({ message: 'Không thể đăng ký tài khoản' })
     }
-};
+}
 
-// Đăng nhập
 const login = async (req, res) => {
     try {
         const { email, password } = req.body;
 
         const account = await Account.findOne({ email });
-        if (!account) {
-            return res.status(404).json({ message: "Tài khoản không tồn tại" });
-        }
+        if (!account) return res.status(404).json({ message: "Tài khoản không tồn tại" });
 
         const match = await bcrypt.compare(password, account.password);
-        if (!match) {
-            return res.status(401).json({ message: "Mật khẩu không chính xác" });
-        }
+        if (!match) return res.status(401).json({ message: "Mật khẩu không chính xác" });
 
         let userInfo = {};
-        if (account.refModel === "User") {
+        if (account.refModel === 'User') {
             const user = await User.findById(account.refId);
-            if (user) {
-                userInfo = {
-                    userId: account.refId,
-                    fullName: `${user.hoLot} ${user.ten}`,
-                    email: account.email,
-                    role: account.role,
-                };
-            }
-        } else if (account.refModel === "Staff") {
+            if (user) userInfo = { userId: account.refId, fullName: `${user.hoLot} ${user.ten}`, email: account.email, role: account.role }
+        } else if (account.refModel === 'Staff') {
             const staff = await Staff.findById(account.refId);
-            if (staff) {
-                userInfo = {
-                    userId: account.refId,
-                    hoTenNV: staff.hoTenNV,
-                    chucVu: staff.chucVu,
-                    role: account.role,
-                };
-            }
+            if (staff) userInfo = { userId: account.refId, hoTenNV: staff.hoTenNV, chucVu: staff.chucVu, role: account.role };
         }
+
 
         const token = jwt.sign(
             { id: account._id, role: account.role },
-            process.env.JWT_SECRET || "your_secret_key",
-            { expiresIn: "1h" }
+            'your_secret_key',
+            { expiresIn: '1h' }
         );
 
         res.status(200).json({
             message: "Đăng nhập thành công",
             token,
             role: account.role,
-            userInfo,
+            userInfo
         });
+
     } catch (error) {
         console.error("Lỗi đăng nhập:", error.message);
         res.status(500).json({ message: "Đăng nhập thất bại" });
     }
 };
 
-// Lấy thông tin tài khoản hiện tại từ JWT
 const getCurrentAccount = async (req, res) => {
     try {
-        const account = await Account.findById(req.user.id).select("-password");
-        if (!account) {
-            return res.status(404).json({ message: "Không tìm thấy tài khoản" });
-        }
-        res.status(200).json(account);
+        const { email } = req.params
+        const account = await Account.findOne({ email })
+        if (!account) return res.status(404).json({ message: 'Không tìm thấy tài khoản' })
+
+        res.status(200).json(account)
     } catch (error) {
-        console.error(error);
-        res.status(500).json({ message: "Lỗi khi lấy thông tin tài khoản" });
+        console.error(error)
+        res.status(500).json({ message: 'Lỗi khi lấy thông tin tài khoản' })
     }
-};
+}
 
 module.exports = {
     getCurrentAccount,
     login,
-    register,
-};
+    register
+}
